@@ -2,7 +2,7 @@
 
 ![A phone says Delivered, but the parcel on the doormat is only an outline](images/thumbnail.png)
 
-**Read it:** [14-page report (PDF)](Delivery_Proof_SQL_Analysis.pdf). **Dashboard:** download `docs/index.html` and open it in a browser.
+**Read it:** [13-page report (PDF)](Delivery_Proof_SQL_Analysis.pdf). **Dashboard:** download `docs/index.html` and open it in a browser.
 
 **Question:** when a shopping or food app says an order was delivered, how often do unhappy reviewers say it never came, and what do they say about the proof?
 

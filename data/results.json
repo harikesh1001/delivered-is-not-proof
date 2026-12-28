@@ -1,0 +1,494 @@
+[
+ {
+  "title": "How unhappy is each app's review base?",
+  "sql": "SELECT app, COUNT(*) AS reviews,\n       ROUND(AVG(stars), 2) AS avg_stars,\n       ROUND(100.0 * COUNT(*) FILTER (is_low) / COUNT(*), 1)\n         AS low_star_pct\nFROM delivery_reviews\nGROUP BY app\nORDER BY low_star_pct DESC;",
+  "cols": [
+   "app",
+   "reviews",
+   "avg_stars",
+   "low_star_pct"
+  ],
+  "rows": [
+   [
+    "Amazon",
+    34035,
+    2.78,
+    53.3
+   ],
+   [
+    "Swiggy",
+    78562,
+    3.5,
+    33.9
+   ],
+   [
+    "Domino's",
+    46298,
+    3.93,
+    22.8
+   ],
+   [
+    "Blinkit",
+    237715,
+    4.08,
+    18.7
+   ],
+   [
+    "Zomato",
+    159399,
+    4.09,
+    18.2
+   ],
+   [
+    "Flipkart",
+    288063,
+    4.08,
+    17.8
+   ],
+   [
+    "Meesho",
+    107744,
+    4.23,
+    17.4
+   ],
+   [
+    "Myntra",
+    87159,
+    4.5,
+    10.1
+   ]
+  ]
+ },
+ {
+  "title": "Which app has the most disputes per 1,000 delivery complaints?",
+  "sql": "WITH n AS (\n  SELECT app, COUNT(*) AS complaints,\n         COUNT(*) FILTER (is_disputed) AS disputed,\n         AVG(is_disputed::INT) AS p\n  FROM delivery_reviews\n  WHERE is_delivery_complaint OR is_disputed\n  GROUP BY app\n)\nSELECT app, complaints, disputed, ROUND(1000 * p, 1) AS per_1000,\n  ROUND(1000 * ((p + 1.92 / complaints) - 1.96 * SQRT(p * (1 - p)\n    / complaints + 0.96 / complaints ^ 2)) / (1 + 3.84 / complaints), 1) AS low_95,\n  ROUND(1000 * ((p + 1.92 / complaints) + 1.96 * SQRT(p * (1 - p)\n    / complaints + 0.96 / complaints ^ 2)) / (1 + 3.84 / complaints), 1) AS high_95\nFROM n\nORDER BY per_1000 DESC;",
+  "cols": [
+   "app",
+   "complaints",
+   "disputed",
+   "per_1000",
+   "low_95",
+   "high_95"
+  ],
+  "rows": [
+   [
+    "Amazon",
+    9154,
+    691,
+    75.5,
+    70.3,
+    81.1
+   ],
+   [
+    "Myntra",
+    4874,
+    176,
+    36.1,
+    31.2,
+    41.7
+   ],
+   [
+    "Meesho",
+    8823,
+    255,
+    28.9,
+    25.6,
+    32.6
+   ],
+   [
+    "Zomato",
+    12790,
+    327,
+    25.6,
+    23.0,
+    28.4
+   ],
+   [
+    "Flipkart",
+    19510,
+    261,
+    13.4,
+    11.9,
+    15.1
+   ],
+   [
+    "Domino's",
+    4761,
+    56,
+    11.8,
+    9.1,
+    15.2
+   ],
+   [
+    "Swiggy",
+    13848,
+    162,
+    11.7,
+    10.0,
+    13.6
+   ],
+   [
+    "Blinkit",
+    17788,
+    205,
+    11.5,
+    10.1,
+    13.2
+   ]
+  ]
+ },
+ {
+  "title": "Does the ranking survive once review length is made equal?",
+  "sql": "WITH d AS (\n  SELECT app, is_disputed, CASE WHEN chars < 100 THEN 1\n    WHEN chars < 250 THEN 2 ELSE 3 END AS band\n  FROM delivery_reviews\n  WHERE is_delivery_complaint OR is_disputed\n), mix AS (\n  SELECT band, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER () AS share\n  FROM d GROUP BY band\n), rate AS (\n  SELECT app, band, AVG(is_disputed::INT) AS p FROM d GROUP BY app, band\n)\nSELECT app, ROUND(1000 * SUM(p * share), 1) AS adjusted_per_1000,\n       RANK() OVER (ORDER BY SUM(p * share) DESC) AS position\nFROM rate JOIN mix USING (band)\nGROUP BY app\nORDER BY position;",
+  "cols": [
+   "app",
+   "adjusted_per_1000",
+   "position"
+  ],
+  "rows": [
+   [
+    "Amazon",
+    67.4,
+    1
+   ],
+   [
+    "Myntra",
+    30.6,
+    2
+   ],
+   [
+    "Meesho",
+    27.0,
+    3
+   ],
+   [
+    "Zomato",
+    25.9,
+    4
+   ],
+   [
+    "Blinkit",
+    14.4,
+    5
+   ],
+   [
+    "Flipkart",
+    13.0,
+    6
+   ],
+   [
+    "Domino's",
+    12.8,
+    7
+   ],
+   [
+    "Swiggy",
+    11.0,
+    8
+   ]
+  ]
+ },
+ {
+  "title": "Is it getting better or worse?",
+  "sql": "WITH m AS (\n  SELECT month, COUNT(*) AS complaints,\n         1000.0 * AVG(is_disputed::INT) AS rate\n  FROM delivery_reviews\n  WHERE is_delivery_complaint OR is_disputed\n  GROUP BY month\n)\nSELECT strftime(month, '%b %Y') AS month, complaints,\n       ROUND(rate, 1) AS per_1000,\n       ROUND(ROUND(rate, 1) - LAG(ROUND(rate, 1))\n         OVER (ORDER BY m.month), 1) AS change\nFROM m\nORDER BY m.month;",
+  "cols": [
+   "month",
+   "complaints",
+   "per_1000",
+   "change"
+  ],
+  "rows": [
+   [
+    "Apr 2026",
+    14765,
+    22.1,
+    null
+   ],
+   [
+    "May 2026",
+    17422,
+    23.0,
+    0.9
+   ],
+   [
+    "Jun 2026",
+    15866,
+    24.3,
+    1.3
+   ],
+   [
+    "Jul 2026",
+    16111,
+    22.6,
+    -1.7
+   ],
+   [
+    "Aug 2026",
+    17373,
+    24.5,
+    1.9
+   ],
+   [
+    "Sep 2026",
+    10011,
+    23.0,
+    -1.5
+   ]
+  ]
+ },
+ {
+  "title": "Which apps' disputes involve an OTP?",
+  "sql": "SELECT app, COUNT(*) AS disputed,\n       COUNT(*) FILTER (says_otp) AS with_otp,\n       ROUND(100.0 * COUNT(*) FILTER (says_otp) / COUNT(*), 1)\n         AS otp_pct,\n       ROUND(100.0 * COUNT(*) FILTER (says_otp)\n         / SUM(COUNT(*) FILTER (says_otp)) OVER (), 1) AS share_of_all\nFROM delivery_reviews\nWHERE is_disputed\nGROUP BY app\nORDER BY otp_pct DESC;",
+  "cols": [
+   "app",
+   "disputed",
+   "with_otp",
+   "otp_pct",
+   "share_of_all"
+  ],
+  "rows": [
+   [
+    "Meesho",
+    255,
+    96,
+    37.6,
+    40.3
+   ],
+   [
+    "Flipkart",
+    261,
+    36,
+    13.8,
+    15.1
+   ],
+   [
+    "Amazon",
+    691,
+    68,
+    9.8,
+    28.6
+   ],
+   [
+    "Myntra",
+    176,
+    17,
+    9.7,
+    7.1
+   ],
+   [
+    "Domino's",
+    56,
+    4,
+    7.1,
+    1.7
+   ],
+   [
+    "Blinkit",
+    205,
+    8,
+    3.9,
+    3.4
+   ],
+   [
+    "Swiggy",
+    162,
+    4,
+    2.5,
+    1.7
+   ],
+   [
+    "Zomato",
+    327,
+    5,
+    1.5,
+    2.1
+   ]
+  ]
+ },
+ {
+  "title": "What do disputes mention, against other delivery complaints of the same length?",
+  "sql": "WITH d AS (\n  SELECT *, CASE WHEN chars < 100 THEN 1\n    WHEN chars < 250 THEN 2 ELSE 3 END AS band\n  FROM delivery_reviews\n  WHERE is_delivery_complaint OR is_disputed\n), mix AS (\n  SELECT band, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER () AS share\n  FROM d WHERE is_disputed GROUP BY band\n), r AS (\n  SELECT band, is_disputed, AVG(says_prepaid::INT) AS prepaid,\n         AVG(says_support::INT) AS support, AVG(says_repeat::INT) AS again\n  FROM d GROUP BY band, is_disputed\n)\nSELECT CASE WHEN is_disputed THEN 'Disputed' ELSE 'Other' END AS complaint,\n       ROUND(100 * SUM(prepaid * share), 1) AS prepaid_pct,\n       ROUND(100 * SUM(support * share), 1) AS support_pct,\n       ROUND(100 * SUM(again * share), 1) AS repeat_pct\nFROM r JOIN mix USING (band)\nGROUP BY complaint\nORDER BY complaint;",
+  "cols": [
+   "complaint",
+   "prepaid_pct",
+   "support_pct",
+   "repeat_pct"
+  ],
+  "rows": [
+   [
+    "Disputed",
+    13.9,
+    63.9,
+    13.7
+   ],
+   [
+    "Other",
+    3.4,
+    45.2,
+    13.2
+   ]
+  ]
+ },
+ {
+  "title": "Do disputes rise after an app update?",
+  "sql": "WITH versions AS (\n  SELECT app, app_version, MIN(posted_at) AS released\n  FROM delivery_reviews\n  WHERE app_version IS NOT NULL\n  GROUP BY app, app_version\n  HAVING COUNT(*) >= 3000 AND MIN(posted_at) BETWEEN '2026-04-15' AND '2026-09-06'\n), windows AS (\n  SELECT v.app, v.app_version,\n    AVG(d.is_disputed::INT) FILTER (d.posted_at < v.released) AS before,\n    AVG(d.is_disputed::INT) FILTER (d.posted_at >= v.released) AS after\n  FROM versions v JOIN delivery_reviews d ON d.app = v.app\n   AND d.posted_at BETWEEN v.released - INTERVAL 14 DAY AND v.released + INTERVAL 14 DAY\n   AND (d.is_delivery_complaint OR d.is_disputed)\n  GROUP BY ALL\n)\nSELECT app, COUNT(*) AS updates,\n       COUNT(*) FILTER (after > before) AS went_up,\n       ROUND(1000 * AVG(before), 1) AS before_per_1000,\n       ROUND(1000 * AVG(after), 1) AS after_per_1000\nFROM windows\nGROUP BY app\nORDER BY updates DESC, app;",
+  "cols": [
+   "app",
+   "updates",
+   "went_up",
+   "before_per_1000",
+   "after_per_1000"
+  ],
+  "rows": [
+   [
+    "Zomato",
+    18,
+    11,
+    25.5,
+    26.7
+   ],
+   [
+    "Blinkit",
+    14,
+    6,
+    10.7,
+    11.3
+   ],
+   [
+    "Swiggy",
+    10,
+    5,
+    11.8,
+    12.4
+   ],
+   [
+    "Flipkart",
+    9,
+    8,
+    11.3,
+    14.0
+   ],
+   [
+    "Meesho",
+    9,
+    5,
+    32.1,
+    30.9
+   ],
+   [
+    "Myntra",
+    9,
+    4,
+    36.9,
+    35.4
+   ],
+   [
+    "Domino's",
+    3,
+    2,
+    14.0,
+    8.7
+   ],
+   [
+    "Amazon",
+    1,
+    0,
+    78.4,
+    73.6
+   ]
+  ]
+ },
+ {
+  "title": "What goes wrong with the OTP? (200 reviews read and labelled)",
+  "sql": "WITH named AS (\n  SELECT CASE WHEN cat IN ('no_otp', 'denied')\n                THEN 'No code from the customer'\n              WHEN cat IN ('gave_lost', 'cancelled')\n                THEN 'Gave the code, lost out'\n              WHEN cat = 'early'\n                THEN 'Asked for the code too early'\n              ELSE 'Login, payment or other' END AS problem\n  FROM coded_sample\n)\nSELECT problem, COUNT(*) AS reviews,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct\nFROM named\nGROUP BY problem\nORDER BY problem LIKE 'Login%', reviews DESC;",
+  "cols": [
+   "problem",
+   "reviews",
+   "pct"
+  ],
+  "rows": [
+   [
+    "No code from the customer",
+    73,
+    36.5
+   ],
+   [
+    "Gave the code, lost out",
+    48,
+    24.0
+   ],
+   [
+    "Asked for the code too early",
+    21,
+    10.5
+   ],
+   [
+    "Login, payment or other",
+    58,
+    29.0
+   ]
+  ]
+ },
+ {
+  "title": "Is the gap between Amazon and Flipkart stable?",
+  "sql": "WITH m AS (\n  SELECT month, app, COUNT(*) AS complaints,\n         COUNT(*) FILTER (is_disputed) AS disputed,\n         1000.0 * AVG(is_disputed::INT) AS rate\n  FROM delivery_reviews\n  WHERE (is_delivery_complaint OR is_disputed)\n    AND app IN ('Amazon', 'Flipkart')\n  GROUP BY month, app\n)\nSELECT strftime(a.month, '%b %Y') AS month,\n       a.disputed AS amazon_disputes, ROUND(a.rate, 1) AS amazon,\n       f.disputed AS flipkart_disputes, ROUND(f.rate, 1) AS flipkart,\n       ROUND(a.rate / f.rate, 1) AS times_higher\nFROM m a JOIN m f ON a.month = f.month AND f.app = 'Flipkart'\nWHERE a.app = 'Amazon'\nORDER BY a.month;",
+  "cols": [
+   "month",
+   "amazon_disputes",
+   "amazon",
+   "flipkart_disputes",
+   "flipkart",
+   "times_higher"
+  ],
+  "rows": [
+   [
+    "Apr 2026",
+    125,
+    86.3,
+    21,
+    7.9,
+    10.9
+   ],
+   [
+    "May 2026",
+    142,
+    84.5,
+    42,
+    12.4,
+    6.8
+   ],
+   [
+    "Jun 2026",
+    115,
+    73.1,
+    45,
+    14.4,
+    5.1
+   ],
+   [
+    "Jul 2026",
+    101,
+    58.6,
+    45,
+    11.8,
+    5.0
+   ],
+   [
+    "Aug 2026",
+    141,
+    79.3,
+    59,
+    13.5,
+    5.9
+   ],
+   [
+    "Sep 2026",
+    67,
+    70.5,
+    49,
+    22.5,
+    3.1
+   ]
+  ]
+ }
+]
